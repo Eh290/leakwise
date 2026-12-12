@@ -58,7 +58,11 @@ class Scanner:
             self.tk.enable_padding(pad_id=self.tk.token_to_id("[PAD]") or 0)
             self.backend = "onnx"
         else:
-            import torch
+            try:
+                import torch
+            except ImportError:
+                raise SystemExit(f"no ONNX model in {model_dir} and PyTorch is not installed: point --model at the "
+                                 "model's onnx/ folder or install leakwise[torch]")
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
             self.torch = torch
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
