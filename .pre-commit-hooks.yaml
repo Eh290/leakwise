@@ -1,0 +1,7 @@
+- id: leakwise
+  name: leakwise
+  description: Block commits that add a credential
+  entry: leakwise --staged
+  language: python
+  pass_filenames: false
+  stages: [pre-commit]
