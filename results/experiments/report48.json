@@ -1,0 +1,34 @@
+{
+ "test_repos": 108,
+ "secrets": 3060,
+ "secret_lines": 5723,
+ "bootstrap": 2000,
+ "tools": {
+  "leakwise (onnx, threshold 0.875)": {
+   "line": {
+    "TP": 3963,
+    "FP": 1569,
+    "FN": 1760,
+    "precision": 0.7164,
+    "recall": 0.6925,
+    "F1": 0.7042,
+    "F1_ci95": [
+     0.5469,
+     0.844
+    ]
+   },
+   "secret": {
+    "TP": 2150,
+    "FP": 1424,
+    "FN": 910,
+    "precision": 0.6016,
+    "recall": 0.7026,
+    "F1": 0.6482,
+    "F1_ci95": [
+     0.447,
+     0.8204
+    ]
+   }
+  }
+ }
+}

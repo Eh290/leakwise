@@ -7,7 +7,7 @@ RUN, REP, TIMES = sys.argv[1], sys.argv[2], sys.argv[3:]
 cfg = json.load(open(os.path.join(RUN, "leakwise.json")))
 rep = json.load(open(REP))
 secs = {r["tool"]: r["seconds"] for t in TIMES for r in json.load(open(t))["results"]}
-LABEL = {"leakwise (torch": "leakwise (PyTorch, T600 GPU)", "leakwise (onnx": "leakwise (ONNX int8, CPU)"}
+LABEL = {"leakwise (torch": "leakwise accurate (ModernBERT, T600 GPU)", "leakwise (onnx": "leakwise fast (32M model, CPU)"}
 
 
 def label(n):

@@ -41,3 +41,53 @@ def is_candidate(line: str) -> bool:
     if KEYWORDS.search(line) and (ASSIGN.search(line) or high_entropy_token(line)):
         return True
     return high_entropy_token(line)
+
+
+
+# Fast whole-file versions. Text is lowercased once, so these case-sensitive lowercase patterns match exactly what
+# the re.I patterns above match (ASCII). Every alternative starts with a literal, which Python's re searches quickly.
+TOKEN20 = re.compile(r"[0-9A-Za-z+/=_\-.~]{20,}")
+KW_L = re.compile(
+    r"pass|pwd|secret|token|api|access|auth|cred|private|client|bearer|basic|session|cookie|salt|nonce|sig|key|jwt|otp|"
+    r"seed|pin|login|user|conn|dsn|webhook")
+PREFIXES_L = re.compile(
+    r"(akia|asia|agpa|aida|aroa)[0-9a-z]{12,}|gh[pousr]_[0-9a-z]{20,}|github_pat_|glpat-|xox[abposr]-|sk_(live|test)_|"
+    r"rk_(live|test)_|pk_(live|test)_|aiza[0-9a-z_-]{20,}|ya29\.|eyj[0-9a-z_-]{8,}\.|-----begin|private key|"
+    r"sg\.[0-9a-z_-]{16,}|sq0(atp|csp)-|shpat_|npm_[0-9a-z]{20,}|dop_v1_|hf_[0-9a-z]{20,}|"
+    r"://[^\s/:@]+:[^\s/@]+@|authorization|bearer\s|basic\s[0-9a-z+/=]{8,}")
+
+
+KEYVAL = re.compile(
+    r"(?i)(?<![a-z])(pass(word|wd|phrase)?|pwd|secret|token|api[_.-]?key|apikey|access[_.-]?key|auth|credential|creds?|"
+    r"private[_.-]?key|client[_.-]?(id|secret)|bearer|session|cookie|salt|nonce|signature|key|jwt|otp|seed|pin|login|"
+    r"user(name)?|conn(ection)?[_.-]?str(ing)?|dsn|webhook|hash|sig)[a-z0-9_.\-]*[\"'\]]?\s*(:=|=>|->|=|:|\(|,)\s*\S{4,}")
+
+
+def candidate_lines(lines: list[str], strict: bool = False) -> list[int]:
+    """Indexes of candidate lines: the same lines as is_candidate, much faster on whole files.
+    strict=True: a keyword only counts when a value of 4+ characters is assigned to it (about 45% fewer candidates)."""
+    import bisect
+    text = "\n".join(lines)
+    low = text.lower()
+    starts, pos = [], 0
+    for l in lines:
+        starts.append(pos); pos += len(l) + 1
+
+    def idx(off):
+        return bisect.bisect_right(starts, off) - 1
+
+    hit = set()
+    for m in TOKEN20.finditer(text):
+        t = m.group()
+        if not t.isalpha() and entropy(t) >= 3.5:
+            hit.add(idx(m.start()))
+    for m in PREFIXES_L.finditer(low):  # superset (may cross a newline); confirmed per line
+        i = idx(m.start())
+        if i not in hit and PREFIXES.search(lines[i]):
+            hit.add(i)
+    kw = {idx(m.start()) for m in KW_L.finditer(low)} - hit  # superset of KEYWORDS lines; confirmed per line
+    if strict:
+        hit.update(i for i in kw if KEYVAL.search(lines[i]))
+    else:
+        hit.update(i for i in kw if KEYWORDS.search(lines[i]) and ASSIGN.search(lines[i]))
+    return sorted(i for i in hit if len(lines[i]) <= 4000 and lines[i].strip())

@@ -1,8 +1,8 @@
 """Scanner: candidate filter + ModernBERT classifier. Works on files, directories or staged git changes."""
 import json, os, subprocess
 
-from .candidates import is_candidate
-from .features import make_text
+from .candidates import PREFIXES, candidate_lines
+from .features import make_text, student_text
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".tox", ".mypy_cache"}
 BINARY_EXT = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".zip", ".gz", ".tar", ".so", ".dll", ".exe", ".bin",
@@ -29,16 +29,51 @@ def block_end(lines: list[str], i: int) -> int:
     return i
 
 
+def read_lines(path: str) -> list[str] | None:
+    if os.path.splitext(path)[1].lower() in BINARY_EXT or os.path.getsize(path) > 5_000_000:
+        return None
+    try:
+        return open(path, encoding="utf-8", errors="strict").read().split("\n")
+    except (UnicodeDecodeError, OSError):
+        return None
+
+
+def _prep(items, strict, input_fmt, quick) -> list[tuple]:
+    """Candidate filter, model text and quick stage for in-memory files. quick = a Quick object or None."""
+    fmt = student_text if input_fmt == "student" else make_text
+    jobs = [(path, lines, i) for path, lines, only in items for i in candidate_lines(lines, strict) if only is None or i in only]
+    texts = [fmt(path, lines, i) for path, lines, i in jobs]
+    if quick is not None and jobs:
+        # lines with a known key format always reach the model; the quick stage only thins out the rest
+        k = [ok or bool(PREFIXES.search(lines[i])) for ok, (path, lines, i) in zip(quick.keep(texts), jobs)]
+        jobs = [j for j, ok in zip(jobs, k) if ok]; texts = [t for t, ok in zip(texts, k) if ok]
+    return [(path, i, t, block_end(lines, i), lines[i].strip()[:200]) for (path, lines, i), t in zip(jobs, texts)]
+
+
+_QUICK = {}
+
+
+def _prep_paths(paths, strict, input_fmt, quick) -> list[tuple]:
+    """Worker: read files and run _prep. quick = (model_dir, threshold) or None."""
+    q = None
+    if quick is not None:
+        if quick not in _QUICK:
+            from .quick import Quick
+            _QUICK[quick] = Quick(*quick)
+        q = _QUICK[quick]
+    items = [(p, L, None) for p in paths if (L := read_lines(p)) is not None]
+    return _prep(items, strict, input_fmt, q)
+
+
 class Scanner:
     def __init__(self, model_dir: str, threshold: float | None = None, batch_size: int = 32):
-        # without PyTorch installed, use the int8 ONNX copy shipped in the model's onnx/ folder
-        if not os.path.exists(os.path.join(model_dir, "model.int8.onnx")) and os.path.exists(os.path.join(model_dir, "onnx", "model.int8.onnx")):
-            import importlib.util
-            if importlib.util.find_spec("torch") is None:
-                model_dir = os.path.join(model_dir, "onnx")
         cfg = json.load(open(os.path.join(model_dir, "leakwise.json")))
         self.threshold = threshold if threshold is not None else cfg["threshold"]
         self.max_length = cfg.get("max_length", 192)
+        self.input = cfg.get("input", "teacher")
+        self.strict = bool(cfg.get("strict_filter", False))
+        self.model_dir = model_dir
+        self.quick_threshold = cfg.get("quick_threshold")
         self.batch_size = batch_size
         self.quick = None
         if "quick_threshold" in cfg and os.path.exists(os.path.join(model_dir, "quick.npz")) and not os.environ.get("LEAKWISE_NO_QUICK"):
@@ -61,8 +96,7 @@ class Scanner:
             try:
                 import torch
             except ImportError:
-                raise SystemExit(f"no ONNX model in {model_dir} and PyTorch is not installed: point --model at the "
-                                 "model's onnx/ folder or install leakwise[torch]")
+                raise SystemExit("the accurate model needs PyTorch: pip install \"leakwise[torch]\", or drop --accurate")
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
             self.torch = torch
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -97,51 +131,41 @@ class Scanner:
 
     def scan_many(self, items: list[tuple[str, list[str], set[int] | None]]) -> list[dict]:
         """items = (path, file lines, only these 0-based line indexes or None). One batched model pass for all files."""
-        jobs = [(path, lines, i) for path, lines, only in items for i, l in enumerate(lines)
-                if (only is None or i in only) and is_candidate(l)]
-        if not jobs:
+        return self._judge(_prep(items, self.strict, self.input, self.quick))
+
+    def _judge(self, kept: list[tuple]) -> list[dict]:
+        """kept = (path, 0-based line, model text, 0-based block end, line text) from _prep."""
+        if not kept:
             return []
-        texts = [make_text(path, lines, i) for path, lines, i in jobs]
-        if self.quick is not None:
-            k = self.quick.keep(texts)
-            jobs = [j for j, ok in zip(jobs, k) if ok]; texts = [t for t, ok in zip(texts, k) if ok]
-            if not jobs:
-                return []
-        probs = self.score(texts)
-        hits = []
-        for (path, lines, i), p in zip(jobs, probs):
-            if p >= self.threshold:
-                hits.append({"path": path, "line": i + 1, "end_line": block_end(lines, i) + 1, "score": round(p, 4),
-                             "text": lines[i].strip()[:200]})
-        return hits
+        probs = self.score([k[2] for k in kept])
+        return [{"path": path, "line": i + 1, "end_line": end + 1, "score": round(p, 4), "text": shown}
+                for (path, i, _, end, shown), p in zip(kept, probs) if p >= self.threshold]
 
     def scan_lines(self, path: str, lines: list[str], only: set[int] | None = None) -> list[dict]:
         return self.scan_many([(path, lines, only)])
 
     @staticmethod
     def read_lines(path: str) -> list[str] | None:
-        if os.path.splitext(path)[1].lower() in BINARY_EXT or os.path.getsize(path) > 5_000_000:
-            return None
-        try:
-            return open(path, encoding="utf-8", errors="strict").read().split("\n")
-        except (UnicodeDecodeError, OSError):
-            return None
+        return read_lines(path)
 
     def scan_file(self, path: str) -> list[dict]:
         lines = self.read_lines(path)
         return self.scan_lines(path, lines) if lines is not None else []
 
-    def scan_files(self, paths: list[str], chunk_lines: int = 200_000) -> list[dict]:
-        """Batches candidates across files; reads files in chunks to bound memory."""
-        hits, buf, n = [], [], 0
-        for p in paths:
-            lines = self.read_lines(p)
-            if lines is None:
-                continue
-            buf.append((p, lines, None)); n += len(lines)
-            if n >= chunk_lines:
-                hits += self.scan_many(buf); buf, n = [], 0
-        return hits + (self.scan_many(buf) if buf else [])
+    def scan_files(self, paths: list[str], workers: int | None = None) -> list[dict]:
+        """Filter, text building and the quick stage run in parallel worker processes (they read the files
+        themselves); the model then scores every surviving line in one batched pass."""
+        workers = workers or int(os.environ.get("LEAKWISE_WORKERS", min(os.cpu_count() or 1, 16)))
+        quick = (self.model_dir, self.quick_threshold) if self.quick is not None else None
+        if workers <= 1 or len(paths) < 50:
+            kept = _prep_paths(paths, self.strict, self.input, quick)
+        else:
+            from concurrent.futures import ProcessPoolExecutor
+            chunks = [paths[k::workers * 4] for k in range(workers * 4)]
+            with ProcessPoolExecutor(workers) as ex:
+                kept = [x for part in ex.map(_prep_paths, chunks, [self.strict] * len(chunks), [self.input] * len(chunks),
+                                             [quick] * len(chunks)) for x in part]
+        return self._judge(kept)
 
     def scan_path(self, root: str) -> list[dict]:
         if os.path.isfile(root):

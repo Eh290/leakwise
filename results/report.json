@@ -4,55 +4,55 @@
  "secret_lines": 5723,
  "bootstrap": 2000,
  "tools": {
-  "leakwise (torch, threshold 0.955)": {
+  "leakwise (onnx, threshold 0.45)": {
    "line": {
-    "TP": 4697,
-    "FP": 834,
-    "FN": 1026,
-    "precision": 0.8492,
-    "recall": 0.8207,
-    "F1": 0.8347,
+    "TP": 4775,
+    "FP": 853,
+    "FN": 948,
+    "precision": 0.8484,
+    "recall": 0.8344,
+    "F1": 0.8413,
     "F1_ci95": [
-     0.7466,
-     0.9176
+     0.7559,
+     0.9021
     ]
    },
    "secret": {
-    "TP": 2615,
-    "FP": 460,
-    "FN": 445,
-    "precision": 0.8504,
-    "recall": 0.8546,
-    "F1": 0.8525,
+    "TP": 2512,
+    "FP": 646,
+    "FN": 548,
+    "precision": 0.7954,
+    "recall": 0.8209,
+    "F1": 0.808,
     "F1_ci95": [
-     0.7939,
-     0.9032
+     0.7529,
+     0.8572
     ]
    }
   },
-  "leakwise (onnx, threshold 0.955)": {
+  "leakwise (torch, threshold 0.95)": {
    "line": {
-    "TP": 4293,
-    "FP": 590,
-    "FN": 1430,
-    "precision": 0.8792,
-    "recall": 0.7501,
-    "F1": 0.8095,
+    "TP": 4623,
+    "FP": 829,
+    "FN": 1100,
+    "precision": 0.8479,
+    "recall": 0.8078,
+    "F1": 0.8274,
     "F1_ci95": [
-     0.7154,
-     0.8978
+     0.7393,
+     0.9063
     ]
    },
    "secret": {
-    "TP": 2348,
-    "FP": 284,
-    "FN": 712,
-    "precision": 0.8921,
-    "recall": 0.7673,
-    "F1": 0.825,
+    "TP": 2542,
+    "FP": 464,
+    "FN": 518,
+    "precision": 0.8456,
+    "recall": 0.8307,
+    "F1": 0.8381,
     "F1_ci95": [
-     0.7697,
-     0.8757
+     0.7852,
+     0.8817
     ]
    }
   },
@@ -135,75 +135,75 @@
    }
   }
  },
- "F1_gap_vs_leakwise (torch, threshold 0.955)": {
-  "leakwise (onnx, threshold 0.955)": {
+ "F1_gap_vs_leakwise (torch, threshold 0.95)": {
+  "leakwise (onnx, threshold 0.45)": {
    "line": {
-    "mean": 0.0248,
+    "mean": -0.0109,
     "ci95": [
-     0.0079,
-     0.0402
+     -0.0779,
+     0.038
     ],
-    "share_ref_better": 0.9975
+    "share_ref_better": 0.3815
    },
    "secret": {
-    "mean": 0.0279,
+    "mean": 0.0299,
     "ci95": [
-     0.0045,
-     0.0492
+     0.0078,
+     0.0513
     ],
-    "share_ref_better": 0.99
+    "share_ref_better": 0.9945
    }
   },
   "CredSweeper 1.20.2 (trained on CredData)": {
    "line": {
-    "mean": -0.1367,
+    "mean": -0.1443,
     "ci95": [
-     -0.2183,
-     -0.0656
+     -0.2246,
+     -0.0781
     ],
     "share_ref_better": 0.0
    },
    "secret": {
-    "mean": -0.1353,
+    "mean": -0.1499,
     "ci95": [
-     -0.1955,
-     -0.085
+     -0.204,
+     -0.1056
     ],
     "share_ref_better": 0.0
    }
   },
   "detect-secrets 1.5.0": {
    "line": {
-    "mean": 0.4884,
+    "mean": 0.4808,
     "ci95": [
-     0.4004,
-     0.5771
+     0.3925,
+     0.572
     ],
     "share_ref_better": 1.0
    },
    "secret": {
-    "mean": 0.4231,
+    "mean": 0.4085,
     "ci95": [
-     0.3373,
-     0.5058
+     0.3224,
+     0.4938
     ],
     "share_ref_better": 1.0
    }
   },
   "gitleaks 8.30.1": {
    "line": {
-    "mean": 0.2102,
+    "mean": 0.2027,
     "ci95": [
-     0.1,
-     0.348
+     0.0947,
+     0.3392
     ],
     "share_ref_better": 1.0
    },
    "secret": {
-    "mean": 0.4471,
+    "mean": 0.4325,
     "ci95": [
-     0.3401,
-     0.5645
+     0.3282,
+     0.5448
     ],
     "share_ref_better": 1.0
    }

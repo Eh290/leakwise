@@ -30,3 +30,16 @@ def test_features():
     assert file_hint("docs/setup.md") == ".md doc"
     text = make_text("app/config.py", ["a = 1", 'key = "x"', "b = 2"], 1)
     assert ">> key" in text and "a = 1" in text and "b = 2" in text
+
+
+def test_strict_filter_keeps_known_formats_and_assignments():
+    from leakwise.candidates import candidate_lines
+    lines = ["x = 1", 'password = "hunter2abc"', "the password field", "AKIAQ3EGTRP7VWN5HZLM", "-----BEGIN RSA PRIVATE KEY-----"]
+    assert candidate_lines(lines, strict=True) == [1, 3, 4]
+
+
+def test_resolve_model_prefers_fast_folder(tmp_path):
+    from leakwise.__main__ import resolve_model
+    (tmp_path / "fast").mkdir(); (tmp_path / "fast" / "leakwise.json").write_text("{}")
+    assert resolve_model(str(tmp_path), False) == str(tmp_path / "fast")
+    assert resolve_model(str(tmp_path), True) == str(tmp_path)

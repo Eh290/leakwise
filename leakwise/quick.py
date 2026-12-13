@@ -10,7 +10,10 @@ def vectorizer():
 
 
 def focus(text: str) -> str:
-    """File hint plus the judged line, taken from a make_text() string."""
+    """File hint plus the judged line, from a make_text() or student_text() string."""
+    if not text.startswith("file: "):  # student_text: judged line, then file hint
+        parts = text.split("\n")
+        return "file: " + (parts[1] if len(parts) > 1 else "") + " " + parts[0]
     head, _, rest = text.partition("\n")
     line = rest.split("\n>> ", 1)[1].split("\n")[0] if "\n>> " in rest else rest
     return head + " " + line

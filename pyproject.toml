@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "leakwise"
-version = "0.1.0"
+version = "0.2.0"
 description = "Find leaked credentials in code with a small ModernBERT classifier behind a fast candidate filter"
 readme = "README.md"
 license = "Apache-2.0"
