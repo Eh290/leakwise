@@ -67,36 +67,12 @@ if "leakwise" in ONLY:
     results.append(score(f"leakwise ({sc.backend}, threshold {sc.threshold})", flag, time.time() - t))
 
 
-def run_gitleaks():
-    rep = work + "-gitleaks.json"
-    exe = os.path.join(TOOLS, "gitleaks")
-    subprocess.run([exe, "dir", work, "--report-format", "json", "--report-path", rep, "--no-banner",
-                    "--exit-code", "0", "--max-target-megabytes", "50"], capture_output=True)
-    ver = subprocess.run([exe, "version"], capture_output=True, text=True).stdout.strip()
-    return f"gitleaks {ver}", {(rel(f["File"]), ln) for f in json.load(open(rep)) for ln in range(f["StartLine"], f["EndLine"] + 1)}
+import scanners
 
-
-def run_detect_secrets():
-    out = subprocess.run([os.path.join(TOOLS, "bench", "bin", "detect-secrets"), "scan", "--all-files", "."],
-                         capture_output=True, text=True, cwd=work).stdout
-    return "detect-secrets 1.5.0", {(rel(os.path.join(work, f)), h["line_number"]) for f, hs in json.loads(out)["results"].items() for h in hs}
-
-
-def run_credsweeper():
-    # CredSweeper's ML model was trained on CredData, so these held-out repos may be in its training data
-    rep = work + "-credsweeper.json"
-    subprocess.run([os.path.join(TOOLS, "bench", "bin", "credsweeper"), "--path", work, "--save-json", rep], capture_output=True)
-    flag = set()
-    for c in json.load(open(rep)):
-        for l in c.get("line_data_list", []):
-            flag.add((rel(l["path"]), l["line_num"]))
-    return "CredSweeper 1.20.2 (trained on CredData)", flag
-
-
-for key, fn in (("gitleaks", run_gitleaks), ("detect-secrets", run_detect_secrets), ("credsweeper", run_credsweeper)):
+for key, fn in scanners.ALL.items():
     if key in ONLY:
         t = time.time()
-        name, flag = fn()
+        name, flag = fn(work, TOOLS)
         results.append(score(name, flag, time.time() - t))
 
 json.dump({"test_repos": len(test_repos), "files": len(files), "secret_lines": len(truth), "ignored_x_lines": len(ignore),

@@ -58,9 +58,29 @@ PREFIXES_L = re.compile(
 
 
 KEYVAL = re.compile(
-    r"(?i)(?<![a-z])(pass(word|wd|phrase)?|pwd|secret|token|api[_.-]?key|apikey|access[_.-]?key|auth|credential|creds?|"
+    r"(?i)((pass(word|wd|phrase)?|secret|token)|(?<![a-z])(pwd?|api[_.-]?key|apikey|access[_.-]?key|auth|credential|creds?|"
     r"private[_.-]?key|client[_.-]?(id|secret)|bearer|session|cookie|salt|nonce|signature|key|jwt|otp|seed|pin|login|"
-    r"user(name)?|conn(ection)?[_.-]?str(ing)?|dsn|webhook|hash|sig)[a-z0-9_.\-]*[\"'\]]?\s*(:=|=>|->|=|:|\(|,)\s*\S{4,}")
+    r"user(name)?|conn(ection)?[_.-]?str(ing)?|dsn|webhook|hash|sig))[a-z0-9_.\-]*[\"'\]]{0,2}\s*"
+    r"(:=|=>|->|==|!=|=|:|\(|,|\s(?=[\"']))\s*(@?[\"'][^\"'\n]{3,}|\S{4,})")
+
+
+# Lines that look like secrets to an entropy check but are not: embedded files, attachment links, placeholders,
+# long dumps. Lines with a known key format are never treated as noise.
+_DATA_URI = re.compile(r"data:[\w/+.-]+;base64,", re.I)
+_ATTACH = re.compile(r"!\[[^\]]*\]\(https?://|https://(private-)?user-images\.githubusercontent\.com/|github\.com/user-attachments/"
+                     r"|https://[\w.-]*githubusercontent\.com/[\w/-]+\.(png|jpe?g|gif|svg|mp4)", re.I)
+_PLACEHOLDER = re.compile(r"(?i)([:=]\s*[\"']?)(<[a-z0-9_ -]{2,40}>|\$\{[a-z0-9_]+\}|\{\{\s*[\w.]+\s*\}\}|x{6,}|\*{4,}|"
+                          r"(your|my)[_-]?(api[_-]?)?(key|token|secret|password|pass)[\w-]*|changeme|replace[_-]?me|placeholder)[\"']?\s*[,;]?\s*$")
+_BLOB = re.compile(r"[A-Za-z0-9+/=_-]{300,}")
+_KEYNAME = re.compile(r"(?i)secret|passw|token|api[_-]?key|private|auth|credential")
+
+
+def noise(line: str) -> bool:
+    if PREFIXES.search(line):
+        return False
+    if _DATA_URI.search(line) or _ATTACH.search(line) or _PLACEHOLDER.search(line):
+        return True
+    return bool(_BLOB.search(line)) and not _KEYNAME.search(line)
 
 
 def candidate_lines(lines: list[str], strict: bool = False) -> list[int]:
@@ -90,4 +110,4 @@ def candidate_lines(lines: list[str], strict: bool = False) -> list[int]:
         hit.update(i for i in kw if KEYVAL.search(lines[i]))
     else:
         hit.update(i for i in kw if KEYWORDS.search(lines[i]) and ASSIGN.search(lines[i]))
-    return sorted(i for i in hit if len(lines[i]) <= 4000 and lines[i].strip())
+    return sorted(i for i in hit if len(lines[i]) <= 4000 and lines[i].strip() and not (strict and noise(lines[i])))

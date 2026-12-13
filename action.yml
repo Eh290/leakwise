@@ -1,0 +1,43 @@
+name: leakwise
+description: Find leaked credentials in the lines a pull request or push adds
+branding: {icon: shield, color: gray-dark}
+inputs:
+  mode:
+    description: "diff (lines added since the base branch), path (whole tree) or history (every commit)"
+    default: diff
+  base:
+    description: base ref for diff mode (default: the pull request base, else the previous commit)
+    default: ""
+  sarif:
+    description: also write leakwise.sarif for upload to GitHub code scanning
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with: {python-version: "3.12"}
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/leakwise
+        key: leakwise-model-${{ github.action_ref || 'main' }}
+    - shell: bash
+      run: pip install --quiet "${{ github.action_path }}"
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        BASE: ${{ inputs.base || (github.event.pull_request.base.sha) || 'HEAD~1' }}
+        SARIF: ${{ inputs.sarif }}
+      run: |
+        args=()
+        case "$MODE" in
+          diff) git fetch --quiet origin "$BASE" 2>/dev/null || true; args=(--diff "$BASE") ;;
+          history) args=(--history) ;;
+          path) args=(.) ;;
+          *) echo "unknown mode $MODE"; exit 2 ;;
+        esac
+        if [ "$SARIF" = "true" ]; then
+          leakwise "${args[@]}" --format sarif -o leakwise.sarif || status=$?
+          leakwise "${args[@]}" || true
+          exit ${status:-0}
+        fi
+        leakwise "${args[@]}"

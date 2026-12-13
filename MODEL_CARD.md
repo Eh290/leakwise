@@ -18,34 +18,37 @@ datasets:
 Classify whether a line of code contains a real credential. Used by
 [leakwise](https://github.com/Eh290/leakwise), which picks candidate lines and passes them to these models.
 
-- `fast/`: Ettin-32M, distilled from the accurate model; int8 ONNX for CPU. Default.
-- root: ModernBERT-base fine-tune (PyTorch). Used with `--accurate`.
+- `fast/`: Ettin-32M, int8 ONNX for CPU, plus the linear pre-filter (`quick.npz`). Default. Updated in 0.3.0.
+- root: ModernBERT-base fine-tune (PyTorch). Used with `--accurate`. Unchanged since 0.2.0.
 
-## Results
+Each release is tagged (`v0.2.0`, `v0.3.0`); leakwise downloads the files of its own version.
 
-Held-out test set: 108 repositories not used in training, 3,060 labelled secrets. Each secret counts once; 95% intervals from 2,000 repository-level bootstrap resamples.
+## Results (0.3.0 fast)
 
-| Scanner | Precision | Recall | F1 (95% CI) | Time |
-|---|---|---|---|---|
-| leakwise accurate (ModernBERT, T600 GPU) | 0.846 | 0.831 | **0.838** (0.79-0.88) | 1214 s |
-| leakwise fast (32M model, CPU) | 0.795 | 0.821 | **0.808** (0.75-0.86) | 190 s |
-| detect-secrets 1.5.0 | 0.457 | 0.402 | **0.428** (0.35-0.52) | 54 s |
-| gitleaks 8.30.1 | 0.855 | 0.269 | **0.409** (0.31-0.51) | 9 s |
-| CredSweeper 1.20.2 (trained on CredData) | 0.993 | 0.985 | **0.989** (0.98-0.99) | 169 s |
+F1 on three held-out test sets (95% bootstrap intervals), whole scans on 8 CPU cores:
 
-Per-line F1 (CredData's rule, every line of a key block counts): leakwise accurate (ModernBERT, T600 GPU) 0.827, leakwise fast (32M model, CPU) 0.841, detect-secrets 1.5.0 0.351, gitleaks 8.30.1 0.635, CredSweeper 1.20.2 (trained on CredData) 0.974.
+| Scanner | CredData | Issue reports | Issue reports, wild |
+|---|---|---|---|
+| **leakwise 0.3.0 fast** | **0.770** (0.71-0.83), 156 s | **0.880** (0.86-0.90), 72 s | **0.581** (0.45-0.70), 10 s |
+| CredSweeper 1.20.2 (ML retrained on CredData training repos) | 0.963, 172 s | 0.517, 115 s | 0.089, 17 s |
+| Betterleaks 1.10.1 | 0.612, 3 s | 0.660, 9 s | 0.635, 3 s |
+| gitleaks 8.30.1 | 0.409, 7 s | 0.728, 11 s | 0.613, 3 s |
+| detect-secrets 1.5.0 | 0.430, 76 s | 0.371, 39 s | 0.179, 7 s |
 
-CredSweeper's ML model was trained on CredData including the test repositories, so its row is not held-out.
+Test sets: 108 CredData repositories (3,060 secrets, per secret); issue-report test split (6,408 candidates) and
+wild split (1,482 candidates) of https://zenodo.org/records/17430336, per candidate. Full table:
+https://github.com/Eh290/leakwise
 
 ## Training
 
-- Data: CredData (Apache-2.0; credential values already replaced with fakes by CredData), split by repository
-  70/10/20.
-- Accurate: ModernBERT-base, 1 epoch, batch 16, lr 3e-5, 128 tokens, fp32, one 8 GB GPU, about 1.5 h.
-- Fast: Ettin-32M, 2 epochs on 467K lines with half hard labels and half the accurate model's scores, 64 tokens.
-- Each folder's `leakwise.json` holds the thresholds, all chosen on the validation repositories.
+- Data: CredData (Apache-2.0, split by repository 70/10/20) and the issue-report dataset's training split
+  (CC BY 4.0). Validation and test splits were never trained on.
+- Accurate: ModernBERT-base, 1 epoch, batch 16, lr 3e-5, 128 tokens.
+- Fast: Ettin-32M, 2 epochs on 500K lines, targets half hard labels and half the accurate model's scores,
+  64 tokens. Pre-filter: hashed character n-grams with logistic regression.
+- `leakwise.json` holds the thresholds, chosen on the validation sets only.
 
 ## Limits
 
-Open-source code only. Misses about 15-20% of secrets; about 15-20% of findings are false alarms. Use alongside
-provider-side secret scanning.
+Misses about 15-25% of secrets. In text with very few real secrets, more than half of the findings can be false
+alarms (often UUIDs and hashes). Use alongside provider-side secret scanning.

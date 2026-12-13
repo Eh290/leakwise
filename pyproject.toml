@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "leakwise"
-version = "0.2.0"
-description = "Find leaked credentials in code with a small ModernBERT classifier behind a fast candidate filter"
+dynamic = ["version"]
+description = "Find leaked credentials in code with small transformer models behind a fast candidate filter"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -19,3 +19,9 @@ leakwise = "leakwise.__main__:main"
 
 [tool.setuptools]
 packages = ["leakwise"]
+
+[tool.setuptools.package-data]
+leakwise = ["data/*.json", "data/*.LICENSE"]
+
+[tool.setuptools.dynamic]
+version = {attr = "leakwise.__version__"}

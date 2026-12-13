@@ -43,3 +43,40 @@ def test_resolve_model_prefers_fast_folder(tmp_path):
     (tmp_path / "fast").mkdir(); (tmp_path / "fast" / "leakwise.json").write_text("{}")
     assert resolve_model(str(tmp_path), False) == str(tmp_path / "fast")
     assert resolve_model(str(tmp_path), True) == str(tmp_path)
+
+
+def test_ignore_markers():
+    from leakwise.scan import ignored
+    assert ignored('key = "abc"  # leakwise:ignore') and ignored("x = 1 // gitleaks:allow")
+    assert not ignored('key = "abc"')
+
+
+def test_redact_hides_values_and_keeps_names():
+    from leakwise.__main__ import redact
+    out = redact('DB_PASSWORD = "Xk9#mQ2vLp8!rT4wZs"; token=ghp_R8xKq2LmZ7vNw3PtY6sJb9DfHc4Ga1Ue5WoQ')
+    assert "Xk9#mQ2v" not in out and "R8xKq2Lm" not in out and "DB_PASSWORD" in out
+
+
+def test_fingerprint_is_stable_and_secret_free():
+    from leakwise.__main__ import fingerprint
+    a = fingerprint({"path": "a.py", "text": ' pw = "s3cretvalue" '})
+    assert a == fingerprint({"path": "a.py", "text": 'pw = "s3cretvalue"'}) and "s3cret" not in a
+
+
+def test_rules_name_known_formats():
+    from leakwise.rules import Rules
+    r = Rules()
+    assert r.find("x.py", ['t = "ghp_R8xKq2LmZ7vNw3PtY6sJb9DfHc4Ga1Ue5WoQ"']).get(0) == "github-pat"
+    assert r.find("x.py", ["x = compute(a, b)"]) == {}
+
+
+def test_strict_filter_catches_comparisons_and_prefixed_names():
+    from leakwise.candidates import candidate_lines
+    lines = ['assert cfg["password"] == "phdown"', "PGPASSWORD: 'oofejmyn'", "the password field", "monkey = 5"]
+    assert candidate_lines(lines, strict=True) == [0, 1]
+
+
+def test_excludes():
+    from leakwise.__main__ import excluded
+    assert excluded("./vendor/lib.py", ["vendor/"]) and excluded("a/b/test.min.js", ["*.min.js"])
+    assert not excluded("src/app.py", ["vendor/"])
