@@ -5,27 +5,29 @@ test values and variable names.
 
 1. A filter picks candidate lines: known key formats, PEM headers, high-entropy strings, and key-like names
    with a value assigned. Placeholders, embedded images and long data blobs are skipped.
-2. A linear model keeps the most suspicious ~3% of the rest. Lines in a known key format always go on.
+2. A linear model (character n-grams and words) keeps the most suspicious ~3% of the rest. Lines in a known key
+   format always go on.
 3. A transformer judges each remaining line with its file type and neighbours. Multi-line keys (PEM, PuTTY,
    JWK) are reported as one block.
 
 Two modes:
 
-- **fast** (default): a 32M-parameter model ([Ettin](https://huggingface.co/jhu-clsp/ettin-encoder-32m)),
-  int8 ONNX on CPU, no PyTorch needed.
+- **fast** (default): the first 6 of the 10 layers of [Ettin-32M](https://huggingface.co/jhu-clsp/ettin-encoder-32m)
+  (27M parameters), int8 ONNX on CPU, no PyTorch needed.
 - **accurate** (`--accurate`): a fine-tuned [ModernBERT-base](https://huggingface.co/answerdotai/ModernBERT-base);
   needs PyTorch, a GPU is recommended.
 
 Models: https://huggingface.co/a290/leakwise-modernbert
 
-## Results (v0.3.0, fast mode)
+## Results (v0.4.0, fast mode)
 
 Three held-out test sets, none used for training or tuning. F1 with 95% bootstrap intervals (resampled by
 repository or by issue); time is the whole scan on 8 CPU cores (Xeon E5 v4).
 
 | Scanner | CredData | Time | Issue reports | Time | Issue reports, wild | Time |
 |---|---|---|---|---|---|---|
-| **leakwise 0.3.0 fast** | **0.770** (0.71-0.83) | 156 s | **0.880** (0.86-0.90) | 72 s | **0.581** (0.45-0.70) | 10 s |
+| **leakwise 0.4.0 fast** | **0.775** (0.72-0.83) | 102 s | **0.872** (0.85-0.89) | 52 s | **0.643** (0.51-0.75) | 9 s |
+| leakwise 0.3.0 fast | 0.770 (0.71-0.83) | 156 s | 0.880 (0.86-0.90) | 72 s | 0.581 (0.45-0.70) | 10 s |
 | CredSweeper 1.20.2, ML retrained on CredData training repos | 0.963 | 172 s | 0.517 | 115 s | 0.089 | 17 s |
 | Betterleaks 1.10.1 | 0.612 | 3 s | 0.660 | 9 s | 0.635 | 3 s |
 | gitleaks 8.30.1 | 0.409 | 7 s | 0.728 | 11 s | 0.613 | 3 s |
@@ -33,7 +35,10 @@ repository or by issue); time is the whole scan on 8 CPU cores (Xeon E5 v4).
 | Kingfisher 2.22.0 | 0.181 | 17 s | 0.240 | 23 s | 0.205 | 18 s |
 | TruffleHog 3.100.1 | 0.046 | 7 s | 0.222 | 25 s | 0.100 | 6 s |
 
-leakwise precision / recall: CredData 0.821 / 0.725, issue reports 0.920 / 0.844, wild 0.439 / 0.862.
+leakwise 0.4.0 precision / recall: CredData 0.781 / 0.769, issue reports 0.936 / 0.816, wild 0.491 / 0.931.
+
+0.4.0 against 0.3.0: about a third faster (smaller model, fewer lines sent to it), F1 within the intervals on
+CredData and issue reports, higher on the wild set. Markdown and text files get their own threshold.
 
 - **CredData**: 108 test repositories of [Samsung CredData](https://github.com/Samsung/CredData), 3,060 secrets;
   each secret counts once. CredSweeper's model was retrained on the same training repositories as leakwise, so
@@ -50,7 +55,7 @@ leakwise precision / recall: CredData 0.821 / 0.725, issue reports 0.920 / 0.844
 pip install git+https://github.com/Eh290/leakwise
 ```
 
-The fast model (40 MB) downloads from Hugging Face on first run into `~/.cache/leakwise`. For `--accurate`,
+The fast model (35 MB) downloads from Hugging Face on first run into `~/.cache/leakwise`. For `--accurate`,
 install `"leakwise[torch] @ git+https://github.com/Eh290/leakwise"` (the model adds 580 MB).
 
 ## Use
@@ -80,7 +85,7 @@ pre-commit:
 ```yaml
 repos:
   - repo: https://github.com/Eh290/leakwise
-    rev: v0.3.0
+    rev: v0.4.0
     hooks:
       - id: leakwise
 ```
@@ -90,7 +95,7 @@ GitHub Actions (checks the lines a pull request adds):
 ```yaml
 - uses: actions/checkout@v4
   with: {fetch-depth: 0}
-- uses: Eh290/leakwise@v0.3.0
+- uses: Eh290/leakwise@v0.4.0
 ```
 
 ## Limits
@@ -106,8 +111,9 @@ GitHub Actions (checks the lines a pull request adds):
 `build_hubsets.py` writes the training, validation and test sets from CredData and the issue-report data;
 `leakwise_bench.py` builds a scanner from a trained encoder, tunes it on the validation sets (`mode: tune`) and
 runs the held-out tests against the other scanners (`mode: test`, `scanners.py`). `benchkit.py` holds the
-scoring. Encoders are trained from [Ettin-32M](https://huggingface.co/jhu-clsp/ettin-encoder-32m) with soft
-targets from the accurate model (2 epochs, lr 8e-5, 64 tokens). The 0.2.0 scripts (`train.py`,
+scoring. The 0.4.0 encoder is the first 6 layers of [Ettin-32M](https://huggingface.co/jhu-clsp/ettin-encoder-32m)
+(`num_hidden_layers: 6` in its config), trained 3 epochs at lr 8e-5 and 64 tokens on targets of 30% hard label
+and 70% the accurate model's score. The 0.2.0 scripts (`train.py`,
 `train_student.py`, `benchmark.py`, `score_report.py`) still reproduce the accurate model and the 0.2.0 table.
 
 ## Licence

@@ -38,7 +38,7 @@ def scannable(path, text):
 
 def train_quick(path, dst):
     from sklearn.linear_model import SGDClassifier
-    from leakwise.quick import focus, vectorizer
+    from leakwise.quick import features, focus
     t = time.time()
     rows = []
     for r in map(json.loads, open(path, encoding="utf-8")):
@@ -46,10 +46,11 @@ def train_quick(path, dst):
             r["label"] = int(r["target"] >= 0.5)  # teacher-scored rows: the teacher's call as the label
         if r.get("label") is not None:
             rows.append(r)
-    vec = vectorizer()
+    fmt = int(P.get("quick_format", 1))
     clf = SGDClassifier(loss="log_loss", alpha=2e-6, max_iter=20, class_weight={0: 1, 1: 3}, random_state=7)
-    clf.fit(vec.transform([focus(r["text"]) for r in rows]), np.array([int(r["label"]) for r in rows]))
-    np.savez_compressed(os.path.join(dst, "quick.npz"), coef=clf.coef_[0].astype(np.float32), intercept=np.float32(clf.intercept_[0]))
+    clf.fit(features([focus(r["text"]) for r in rows], fmt), np.array([int(r["label"]) for r in rows]))
+    np.savez_compressed(os.path.join(dst, "quick.npz"), coef=clf.coef_[0].astype(np.float32), intercept=np.float32(clf.intercept_[0]),
+                        format=np.int32(fmt))
     log(f"quick stage trained on {len(rows):,} labelled rows in {time.time() - t:.0f}s")
 
 
@@ -76,7 +77,7 @@ def tune():
     from leakwise.candidates import PREFIXES, candidate_lines
     from leakwise.features import student_text
     from leakwise.quick import Quick, focus
-    from leakwise.scan import Scanner, block_end, ignored
+    from leakwise.scan import Scanner, block_end, ignored, is_prose
     cfg = build_scanner(OUT)
     sets = [ScanSet.load(short(i), p) for i, p in B["datasets"].items()]
     if not sets:
@@ -87,7 +88,7 @@ def tune():
     which = np.array([j[0] for j in jobs])
     known = np.array([bool(PREFIXES.search(L[i])) for _, _, L, i in jobs])
     q = Quick(OUT, 0.0)
-    qs = 1 / (1 + np.exp(-(q.vec.transform([focus(x) for x in texts]) @ q.coef + q.b)))
+    qs = q.score(texts)
     ref = qs[which == 0]  # keep shares are measured on the first set (source code)
     keeps = [float(x) for x in P.get("keeps", [0.1, 0.05, 0.03, 0.02])]
     top = (qs >= np.quantile(ref, 1 - max(keeps))) | known
@@ -105,19 +106,47 @@ def tune():
 
     best, grid, slack = None, [], float(P.get("f1_slack", 0.0))
     fpw = {short(k) if "@" in k else k: float(v) for k, v in (P.get("fp_weight") or {}).items()}
+    sm = int(P.get("smooth", 2))  # thresholds are judged by the mean F1 of their neighbours too: a stable choice, not a lucky spike
+
+    def smooth(v):
+        v = np.asarray(v, dtype=float)
+        return np.array([v[max(0, i - sm):i + sm + 1].mean() for i in range(len(v))])
+    mts = np.arange(0.05, 0.996, 0.025)
     for keep in keeps:
         qt = float(np.quantile(ref, 1 - keep)); sent = (qs >= qt) | known
-        for mt in np.arange(0.05, 0.996, 0.025):
+        rows_ = []
+        for mt in mts:
             f = [s.score(flagged(sent & (ms >= mt), k), boot=0, fp_weight=fpw.get(s.name, 1.0))["f1"] for k, s in enumerate(sets)]
-            r = {"keep": keep, "quick_threshold": round(qt, 6), "threshold": round(float(mt), 3), "mean_f1": float(np.mean(f)),
-                 **{s.name: v for s, v in zip(sets, f)}}
-            grid.append(r)
-            if best is None or r["mean_f1"] > best["mean_f1"]:
-                best = r
+            rows_.append({"keep": keep, "quick_threshold": round(qt, 6), "threshold": round(float(mt), 3), "mean_f1": float(np.mean(f)),
+                          **{s.name: v for s, v in zip(sets, f)}})
+        for r, v in zip(rows_, smooth([r["mean_f1"] for r in rows_])):
+            r["stable_f1"] = float(v)
+        grid += rows_
         say(progress=0.1 + 0.8 * (keeps.index(keep) + 1) / len(keeps))
-    top = max(r["mean_f1"] for r in grid)  # the cheapest setting whose F1 is within the slack of the best
-    best = max((r for r in grid if r["mean_f1"] >= top - slack), key=lambda r: (-r["keep"], r["mean_f1"]))
+    top = max(r["stable_f1"] for r in grid)  # the cheapest setting whose stable F1 is within the slack of the best
+    best = max((r for r in grid if r["stable_f1"] >= top - slack), key=lambda r: (-r["keep"], r["stable_f1"]))
     sent = (qs >= best["quick_threshold"]) | known
+    isp = np.array([is_prose(p) for _, p, _, _ in jobs])
+
+    def at(tc, tp):
+        m = sent & np.where(isp, ms >= tp, ms >= tc)
+        f = [s.score(flagged(m, k), boot=0, fp_weight=fpw.get(s.name, 1.0))["f1"] for k, s in enumerate(sets)]
+        return float(np.mean(f)), f
+    tc = tp = best["threshold"]
+    if P.get("prose_threshold", True):  # coordinate search: prose files get their own threshold (stable choice too)
+        for _ in range(2):
+            for side in ("prose", "code"):
+                vals = smooth([at(tc, t)[0] if side == "prose" else at(t, tp)[0] for t in mts])
+                t = round(float(mts[int(np.argmax(vals))]), 3)
+                if side == "prose":
+                    tp = t
+                else:
+                    tc = t
+        mean, f = at(tc, tp)
+        log(f"prose threshold: code {tc}, prose {tp}: mean_f1 {best['mean_f1']:.3f} -> {mean:.3f} "
+            + ", ".join(f"{s.name} {v:.3f}" for s, v in zip(sets, f)))
+        best = {**best, "threshold": tc, "threshold_prose": tp, "mean_f1": mean, **{s.name: v for s, v in zip(sets, f)}}
+    final = sent & np.where(isp, ms >= tp, ms >= tc)
     import re
     classes = [("placeholder", re.compile(r"(?i)x{4,}|\*{3,}|<[a-z_ -]+>|\$\{|your[_-]?(api|key|token|secret|pass)|changeme|example|dummy|redacted")),
                ("url", re.compile(r"https?://")), ("uuid", re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")),
@@ -137,7 +166,7 @@ def tune():
         neg = {(r["path"], l) for r in s_.rows for a, b, g in r.get("spans", []) if g == "F" for l in range(a, b + 1)} | \
               {(r["path"], l) for r in s_.rows for at, g in r.get("cands", []) if g == "F" for l in at}
         c = {}
-        for j in np.flatnonzero(sent & (ms >= best["threshold"]) & (which == k)):
+        for j in np.flatnonzero(final & (which == k)):
             _, p, L, i = jobs[j]
             if not any((p, ln + 1) in truth for ln in range(i, block_end(L, i) + 1)):
                 lab = "decoy" if any((p, ln + 1) in neg for ln in range(i, block_end(L, i) + 1)) else "unlabelled"
@@ -148,7 +177,10 @@ def tune():
                     ex.append(masked(L[i]))
         alarms[s_.name] = dict(sorted(c.items(), key=lambda x: -x[1])[:25])
         log(f"{s_.name} false-alarm lines by shape and file type: " + ", ".join(f"{a} {n}" for a, n in list(alarms[s_.name].items())[:10]))
+    misses, miss_ex = miss_report(sets, jobs, which, sent, final, flagged, masked)
     log(f"chosen within F1 slack {slack}: " + ", ".join(f"{k} {v:.3f}" if isinstance(v, float) else f"{k} {v}" for k, v in best.items()))
+    if "threshold_prose" in best:
+        cfg["threshold_prose"] = best["threshold_prose"]
     cfg.update(threshold=best["threshold"], quick_threshold=best["quick_threshold"],
                tuned_on=", ".join(s.name for s in sets) + ": mean F1")
     json.dump(cfg, open(os.path.join(OUT, "leakwise.json"), "w"), indent=1)
@@ -156,7 +188,56 @@ def tune():
     evals.update({"bench.tune.mean_f1": best["mean_f1"], "bench.tune.keep": best["keep"], "threshold": best["threshold"]})
     evals["bench.tune.sent_share"] = float(sent[which == 0].mean())
     examples = {n: {k: v for k, v in e.items() if k in alarms[n]} for n, e in examples.items()}
-    return evals, {"best": best, "grid": grid, "false_alarms": alarms, "examples": examples}
+    evals.update({f"bench.tune.missed.{n}.{st}": v for n, c in misses.items() for st, v in c.items()})
+    return evals, {"best": best, "grid": grid, "false_alarms": alarms, "examples": examples, "missed": misses, "missed_examples": miss_ex}
+
+
+def miss_report(sets, jobs, which, sent, final, flagged, masked):
+    """Where each missed real secret was lost: unscannable file, ignore marker, noise filter, candidate filter,
+    quick stage, or model threshold. Counts per set, plus a few masked example lines per stage."""
+    from leakwise.candidates import candidate_lines, noise
+    from leakwise.scan import ignored
+    pos = {(which[j], jobs[j][1], jobs[j][3]): j for j in range(len(jobs))}
+    out, ex = {}, {}
+    for k, s_ in enumerate(sets):
+        hit = flagged(final, k)
+        c = {}
+        for r in s_.rows:
+            units = [(a, b) for a, b, g in r.get("spans", []) if g == "T"] + [(min(at), max(at)) for at, g in r.get("cands", []) if g == "T"]
+            if not units:
+                continue
+            L = r["text"].split("\n")
+            loose = None
+            for a, b in units:
+                lines = range(a - 1, min(b, len(L)))
+                if any((r["path"], ln + 1) in hit for ln in lines):
+                    st = "found"
+                elif not scannable(r["path"], r["text"]):
+                    st = "unscannable"
+                else:
+                    js = [pos[(k, r["path"], i)] for i in lines if (k, r["path"], i) in pos]
+                    if any(sent[j] for j in js):
+                        st = "model"
+                    elif js:
+                        st = "quick"
+                    else:
+                        loose = set(candidate_lines(L)) if loose is None else loose
+                        if any(ignored(L[i]) for i in lines):
+                            st = "ignore-marker"
+                        elif any(i in loose and noise(L[i]) for i in lines):
+                            st = "noise-filter"
+                        elif any(i in loose for i in lines):
+                            st = "strict-filter"
+                        else:
+                            st = "no-candidate"
+                c[st] = c.get(st, 0) + 1
+                if st != "found":
+                    e = ex.setdefault(s_.name, {}).setdefault(st, [])
+                    if len(e) < 10 and 0 <= a - 1 < len(L):
+                        e.append(os.path.splitext(r["path"])[1] + " " + masked(L[a - 1]))
+        out[s_.name] = dict(sorted(c.items(), key=lambda x: -x[1]))
+        log(f"{s_.name} real secrets by outcome: " + ", ".join(f"{a} {n}" for a, n in out[s_.name].items()))
+    return out, ex
 
 
 def test():

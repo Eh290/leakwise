@@ -88,10 +88,19 @@ def _shape(line: str) -> str:
     return "generic"
 
 
+PROSE = {".md", ".markdown", ".txt", ".rst", ".adoc", ".textile", ".org"}
+
+
+def is_prose(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in PROSE
+
+
 class Scanner:
     def __init__(self, model_dir: str, threshold: float | None = None, batch_size: int = 32):
         cfg = json.load(open(os.path.join(model_dir, "leakwise.json")))
         self.threshold = threshold if threshold is not None else cfg["threshold"]
+        # prose (Markdown, plain text, issue reports) has its own threshold when the model was tuned for one
+        self.prose_threshold = threshold if threshold is not None else cfg.get("threshold_prose", self.threshold)
         self.max_length = cfg.get("max_length", 192)
         self.input = cfg.get("input", "teacher")
         self.strict = bool(cfg.get("strict_filter", False))
@@ -187,7 +196,8 @@ class Scanner:
         self.timing["model"] = self.timing.get("model", 0) + time.time() - t
         self.timing["lines_scored"] = self.timing.get("lines_scored", 0) + len(kept)
         hits = [{"path": path, "line": i + 1, "end_line": end + 1, "score": round(p, 4), "type": "generic", "text": shown}
-                for (path, i, _, end, shown), p in zip(kept, probs) if p >= self.threshold]
+                for (path, i, _, end, shown), p in zip(kept, probs)
+                if p >= (self.prose_threshold if is_prose(path) else self.threshold)]
         if hits:
             from .rules import Rules
             rules = Rules()

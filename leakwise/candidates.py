@@ -66,20 +66,23 @@ KEYVAL = re.compile(
 
 # Lines that look like secrets to an entropy check but are not: embedded files, attachment links, placeholders,
 # long dumps. Lines with a known key format are never treated as noise.
-_DATA_URI = re.compile(r"data:[\w/+.-]+;base64,", re.I)
-_ATTACH = re.compile(r"!\[[^\]]*\]\(https?://|https://(private-)?user-images\.githubusercontent\.com/|github\.com/user-attachments/"
-                     r"|https://[\w.-]*githubusercontent\.com/[\w/-]+\.(png|jpe?g|gif|svg|mp4)", re.I)
+_DATA_URI = re.compile(r"data:[\w/+.-]+;base64,[A-Za-z0-9+/=]*", re.I)
+_ATTACH = re.compile(r"!\[[^\]]*\]\([^)\s]*\)?|https://(private-)?user-images\.githubusercontent\.com/\S*|https://github\.com/user-attachments/\S*"
+                     r"|https://[\w.-]*githubusercontent\.com/[\w/.-]+\.(png|jpe?g|gif|svg|mp4)\S*", re.I)
 _PLACEHOLDER = re.compile(r"(?i)([:=]\s*[\"']?)(<[a-z0-9_ -]{2,40}>|\$\{[a-z0-9_]+\}|\{\{\s*[\w.]+\s*\}\}|x{6,}|\*{4,}|"
                           r"(your|my)[_-]?(api[_-]?)?(key|token|secret|password|pass)[\w-]*|changeme|replace[_-]?me|placeholder)[\"']?\s*[,;]?\s*$")
 _BLOB = re.compile(r"[A-Za-z0-9+/=_-]{300,}")
-_KEYNAME = re.compile(r"(?i)secret|passw|token|api[_-]?key|private|auth|credential")
+_KEYNAME = re.compile(r"(?i)secret|passw|token|api[_-]?key|private|auth|credential|ssh-|secure|\bkey\b|cert")
 
 
 def noise(line: str) -> bool:
     if PREFIXES.search(line):
         return False
-    if _DATA_URI.search(line) or _ATTACH.search(line) or _PLACEHOLDER.search(line):
+    if _PLACEHOLDER.search(line):
         return True
+    if _DATA_URI.search(line) or _ATTACH.search(line):  # noise only if nothing secret-like is left without them
+        rest = _ATTACH.sub(" ", _DATA_URI.sub(" ", line))
+        return not (high_entropy_token(rest) or (KEYWORDS.search(rest) and ASSIGN.search(rest)))
     return bool(_BLOB.search(line)) and not _KEYNAME.search(line)
 
 
