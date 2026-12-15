@@ -21,31 +21,33 @@ Models: https://huggingface.co/a290/leakwise-modernbert
 
 ## Results (v0.4.0, fast mode)
 
-Three held-out test sets, none used for training or tuning. F1 with 95% bootstrap intervals (resampled by
-repository or by issue); time is the whole scan on 8 CPU cores (Xeon E5 v4).
+Three held-out test sets, with everything the model saw in training or validation removed (`build_cleansets.py`).
+F1 with 95% bootstrap intervals (resampled by repository or by issue); time is the whole scan on 8 CPU cores
+(Xeon E5 v4).
 
 | Scanner | CredData | Time | Issue reports | Time | Issue reports, wild | Time |
 |---|---|---|---|---|---|---|
-| **leakwise 0.4.0 fast** | **0.775** (0.72-0.83) | 102 s | **0.872** (0.85-0.89) | 52 s | **0.643** (0.51-0.75) | 9 s |
-| leakwise 0.3.0 fast | 0.770 (0.71-0.83) | 156 s | 0.880 (0.86-0.90) | 72 s | 0.581 (0.45-0.70) | 10 s |
-| CredSweeper 1.20.2, ML retrained on CredData training repos | 0.963 | 172 s | 0.517 | 115 s | 0.089 | 17 s |
-| Betterleaks 1.10.1 | 0.612 | 3 s | 0.660 | 9 s | 0.635 | 3 s |
-| gitleaks 8.30.1 | 0.409 | 7 s | 0.728 | 11 s | 0.613 | 3 s |
-| detect-secrets 1.5.0 | 0.430 | 76 s | 0.371 | 39 s | 0.179 | 7 s |
-| Kingfisher 2.22.0 | 0.181 | 17 s | 0.240 | 23 s | 0.205 | 18 s |
-| TruffleHog 3.100.1 | 0.046 | 7 s | 0.222 | 25 s | 0.100 | 6 s |
+| **leakwise 0.4.0 fast** | **0.778** (0.73-0.83) | 105 s | **0.871** (0.85-0.89) | 38 s | **0.657** (0.51-0.77) | 8 s |
+| CredSweeper 1.20.2, ML retrained on CredData training repos | 0.965 | 169 s | 0.503 | 86 s | 0.077 | 16 s |
+| Betterleaks 1.10.1 | 0.615 | 3 s | 0.692 | 7 s | 0.630 | 2 s |
+| gitleaks 8.30.1 | 0.409 | 7 s | 0.741 | 8 s | 0.604 | 3 s |
+| detect-secrets 1.5.0 | 0.435 | 77 s | 0.368 | 27 s | 0.167 | 6 s |
+| Kingfisher 2.22.0 | 0.181 | 17 s | 0.243 | 22 s | 0.182 | 19 s |
+| TruffleHog 3.100.1 | 0.046 | 7 s | 0.226 | 22 s | 0.059 | 6 s |
 
-leakwise 0.4.0 precision / recall: CredData 0.781 / 0.769, issue reports 0.936 / 0.816, wild 0.491 / 0.931.
+leakwise precision / recall: CredData 0.784 / 0.772, issue reports 0.953 / 0.802, wild 0.511 / 0.920.
 
-0.4.0 against 0.3.0: about a third faster (smaller model, fewer lines sent to it), F1 within the intervals on
-CredData and issue reports, higher on the wild set. Markdown and text files get their own threshold.
-
-- **CredData**: 108 test repositories of [Samsung CredData](https://github.com/Samsung/CredData), 3,060 secrets;
+- The wild set has only 25 real secrets: leakwise, Betterleaks and gitleaks are tied there.
+- On the full test sets, before removing the overlap, leakwise scores 0.775 / 0.872 / 0.643
+  (`results/v0.4.0.json`). 0.3.0 scored 0.770 / 0.880 / 0.581 and took about 1.5x as long on the first two.
+- 0.4.0 was chosen from several candidate models after seeing their scores on the full test sets, which can
+  favour it slightly.
+- **CredData**: 108 test repositories of [Samsung CredData](https://github.com/Samsung/CredData), 3,035 secrets;
   each secret counts once. CredSweeper's model was retrained on the same training repositories as leakwise, so
   this column is a fair comparison for it.
 - **Issue reports**: GitHub issue texts from the
-  [secret-leak issue-report dataset](https://zenodo.org/records/17430336) (test split, 6,408 candidates;
-  "wild" = 1,482 candidates from other repositories). Scored per candidate.
+  [secret-leak issue-report dataset](https://zenodo.org/records/17430336) (test split, 4,791 issues with 656 real
+  secrets; "wild" = 1,334 issues from other repositories with 25). Scored per candidate.
 - All tools ran with default rules and online verification off, on the same files and machine.
 - Accurate mode (ModernBERT) is unchanged from 0.2.0: CredData F1 0.838 on a T600 GPU.
 
@@ -108,7 +110,8 @@ GitHub Actions (checks the lines a pull request adds):
 
 ## Reproduce
 
-`build_hubsets.py` writes the training, validation and test sets from CredData and the issue-report data;
+`build_hubsets.py` writes the training, validation and test sets from CredData and the issue-report data, and
+`build_cleansets.py` removes the overlap from the test sets;
 `leakwise_bench.py` builds a scanner from a trained encoder, tunes it on the validation sets (`mode: tune`) and
 runs the held-out tests against the other scanners (`mode: test`, `scanners.py`). `benchkit.py` holds the
 scoring. The 0.4.0 encoder is the first 6 layers of [Ettin-32M](https://huggingface.co/jhu-clsp/ettin-encoder-32m)

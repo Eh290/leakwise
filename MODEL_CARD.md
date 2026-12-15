@@ -26,19 +26,21 @@ Each release is tagged (`v0.2.0`, `v0.3.0`, `v0.4.0`); leakwise downloads the fi
 
 ## Results (0.4.0 fast)
 
-F1 on three held-out test sets (95% bootstrap intervals), whole scans on 8 CPU cores:
+F1 on three held-out test sets (95% bootstrap intervals), with everything the model saw in training or validation
+removed; whole scans on 8 CPU cores:
 
 | Scanner | CredData | Issue reports | Issue reports, wild |
 |---|---|---|---|
-| **leakwise 0.4.0 fast** | **0.775** (0.72-0.83), 102 s | **0.872** (0.85-0.89), 52 s | **0.643** (0.51-0.75), 9 s |
-| leakwise 0.3.0 fast | 0.770 (0.71-0.83), 156 s | 0.880 (0.86-0.90), 72 s | 0.581 (0.45-0.70), 10 s |
-| CredSweeper 1.20.2 (ML retrained on CredData training repos) | 0.963, 172 s | 0.517, 115 s | 0.089, 17 s |
-| Betterleaks 1.10.1 | 0.612, 3 s | 0.660, 9 s | 0.635, 3 s |
-| gitleaks 8.30.1 | 0.409, 7 s | 0.728, 11 s | 0.613, 3 s |
-| detect-secrets 1.5.0 | 0.430, 76 s | 0.371, 39 s | 0.179, 7 s |
+| **leakwise 0.4.0 fast** | **0.778** (0.73-0.83), 105 s | **0.871** (0.85-0.89), 38 s | **0.657** (0.51-0.77), 8 s |
+| CredSweeper 1.20.2, ML retrained on CredData training repos | 0.965, 169 s | 0.503, 86 s | 0.077, 16 s |
+| Betterleaks 1.10.1 | 0.615, 3 s | 0.692, 7 s | 0.630, 2 s |
+| gitleaks 8.30.1 | 0.409, 7 s | 0.741, 8 s | 0.604, 3 s |
+| detect-secrets 1.5.0 | 0.435, 77 s | 0.368, 27 s | 0.167, 6 s |
 
-Test sets: 108 CredData repositories (3,060 secrets, per secret); issue-report test split (6,408 candidates) and
-wild split (1,482 candidates) of https://zenodo.org/records/17430336, per candidate. Full table:
+The wild set has only 25 real secrets: leakwise, Betterleaks and gitleaks are tied there.
+
+Test sets: 108 CredData repositories (3,035 secrets, per secret); issue-report test split (4,791 issues, 656
+secrets) and wild split (1,334 issues, 25 secrets) of https://zenodo.org/records/17430336, per candidate. Full table:
 https://github.com/Eh290/leakwise
 
 ## Training
